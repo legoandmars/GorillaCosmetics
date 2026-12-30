@@ -1,159 +1,138 @@
-﻿using GorillaCosmetics.Data;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
+using GorillaCosmetics.Data;
 using UnityEngine;
 
-namespace GorillaCosmetics
+namespace GorillaCosmetics;
+
+public class AssetLoader : IAssetLoader
 {
-	public class AssetLoader : IAssetLoader
+	private const string MaterialsLocation = "Materials";
+
+	private const string HatsLocation = "Hats";
+
+	private Dictionary<Type, List<IAsset>> assets;
+
+	public AssetLoader()
 	{
-		const string MaterialsLocation = "Materials";
-		const string HatsLocation = "Hats";
+		assets = GetAllAssets();
+	}
 
-		//List<IAsset> assets;
-		Dictionary<Type, List<IAsset>> assets;
-
-		public AssetLoader()
+	public T GetAsset<T>(string name) where T : IAsset
+	{
+		if (name == null)
 		{
-			assets = GetAllAssets();
+			return default(T);
 		}
-
-		public T GetAsset<T>(string name) where T : IAsset
+		string text = name.Trim().ToLower();
+		if (assets.TryGetValue(typeof(T), out var value))
 		{
-			if (name == null)
+			foreach (IAsset item in value)
 			{
-				return default;
-			}
-
-			string formattedName = name.Trim().ToLower();
-
-			if (assets.TryGetValue(typeof(T), out var assetList))
-			{
-				foreach(IAsset asset in assetList)
+				if (item.Descriptor.Name.Trim().ToLower() == text)
 				{
-					if (asset.Descriptor.Name.Trim().ToLower() == formattedName)
+					return (T)item;
+				}
+			}
+		}
+		return default(T);
+	}
+
+	public List<T> GetAssets<T>() where T : IAsset
+	{
+		if (assets.TryGetValue(typeof(T), out var value))
+		{
+			List<T> list = new List<T>();
+			foreach (IAsset item in value)
+			{
+				list.Add((T)item);
+			}
+			return list;
+		}
+		return null;
+	}
+
+	private static Dictionary<Type, List<IAsset>> GetAllAssets()
+	{
+		Dictionary<Type, List<IAsset>> dictionary = new Dictionary<Type, List<IAsset>>();
+		string directoryName = Path.GetDirectoryName(typeof(Plugin).Assembly.Location);
+		string materialsDir = Path.Combine(directoryName, MaterialsLocation);
+		string hatsDir = Path.Combine(directoryName, HatsLocation);
+		Directory.CreateDirectory(materialsDir);
+		Directory.CreateDirectory(hatsDir);
+		IEnumerable<string> filters = new List<string> { "*.material", "*.gmat" };
+		IEnumerable<string> fileNames = GetFileNames(materialsDir, filters, SearchOption.TopDirectoryOnly);
+		IEnumerable<IAsset> source = LoadMaterials(fileNames);
+		dictionary.Add(typeof(GorillaMaterial), source.ToList());
+		IEnumerable<string> filters2 = new List<string> { "*.hat", "*.ghat" };
+		IEnumerable<string> fileNames2 = GetFileNames(hatsDir, filters2, SearchOption.TopDirectoryOnly);
+		IEnumerable<IAsset> source2 = LoadHats(fileNames2);
+		dictionary.Add(typeof(GorillaHat), source2.ToList());
+		return dictionary;
+	}
+
+	private static IEnumerable<GorillaMaterial> LoadMaterials(IEnumerable<string> materialFiles)
+	{
+		List<GorillaMaterial> list = new List<GorillaMaterial>();
+		foreach (string materialFile in materialFiles)
+		{
+			try
+			{
+				list.Add(new GorillaMaterial(materialFile));
+			}
+			catch (Exception ex)
+			{
+				Debug.LogError("Failed to load material cosmetic " + materialFile + ": " + ex);
+			}
+		}
+		return list;
+	}
+
+	private static IEnumerable<GorillaHat> LoadHats(IEnumerable<string> hatFiles)
+	{
+		List<GorillaHat> list = new List<GorillaHat>();
+		foreach (string hatFile in hatFiles)
+		{
+			try
+			{
+				list.Add(new GorillaHat(hatFile));
+			}
+			catch (Exception ex)
+			{
+				Debug.LogError("Failed to load hat cosmetic " + hatFile + ": " + ex);
+			}
+		}
+		return list;
+	}
+
+	public static IEnumerable<string> GetFileNames(string path, IEnumerable<string> filters, SearchOption searchOption, bool returnShortPath = false)
+	{
+		IList<string> list = new List<string>();
+		foreach (string filter in filters)
+		{
+			IEnumerable<string> files = Directory.GetFiles(path, filter, searchOption);
+			if (returnShortPath)
+			{
+				foreach (string item in files)
+				{
+					string text = item.Replace(path, "");
+					if (text.Length > 0 && text.StartsWith("\\"))
 					{
-						return (T)asset;
+						text = text.Substring(1, text.Length - 1);
+					}
+					if (!string.IsNullOrWhiteSpace(text) && !list.Contains(text))
+					{
+						list.Add(text);
 					}
 				}
 			}
-
-			return default;
-		}
-
-		public List<T> GetAssets<T>() where T : IAsset
-		{
-			if (assets.TryGetValue(typeof(T), out var assetList))
+			else
 			{
-				List<T> list = new();
-				foreach(var asset in assetList)
-				{
-					list.Add((T)asset);
-				}
-				return list;
-			} else
-			{
-				return default;
+				list = list.Union(files).ToList();
 			}
 		}
-
-		static Dictionary<Type, List<IAsset>> GetAllAssets()
-		{
-			Dictionary<Type, List<IAsset>> newAssets = new();
-			string folder = Path.GetDirectoryName(typeof(Plugin).Assembly.Location);
-
-			// Load Materials
-			IEnumerable<string> filter = new List<string> { "*.material", "*.gmat" };
-			var materialFiles = GetFileNames($"{folder}\\{MaterialsLocation}", filter, SearchOption.TopDirectoryOnly, false);
-			var gorillaMaterialObjects = (IEnumerable<IAsset>)LoadMaterials(materialFiles);
-			newAssets.Add(typeof(GorillaMaterial), gorillaMaterialObjects.ToList());
-
-			// Load Hats
-			IEnumerable<string> hatFilter = new List<string> { "*.hat", "*.ghat" };
-			var hatFiles = GetFileNames($"{folder}\\{HatsLocation}", hatFilter, SearchOption.TopDirectoryOnly, false);
-			var gorillaHatObjects = (IEnumerable<IAsset>)LoadHats(hatFiles);
-			newAssets.Add(typeof(GorillaHat), gorillaHatObjects.ToList());
-
-			return newAssets;
-		}
-
-		static IEnumerable<GorillaMaterial> LoadMaterials(IEnumerable<string> materialFiles)
-		{
-			List<GorillaMaterial> materials = new();
-			foreach (string materialFile in materialFiles)
-			{
-				try
-				{
-					materials.Add(new GorillaMaterial(materialFile));
-				}
-				catch
-				{
-					File.Move(materialFile, $"{materialFile}.broken");
-					Debug.LogWarning($"Removed broken cosmetic: {materialFile}");
-				}
-			}
-			return materials;
-		}
-
-		static IEnumerable<GorillaHat> LoadHats(IEnumerable<string> hatFiles)
-		{
-			List<GorillaHat> hats = new();
-			foreach (string hatFile in hatFiles)
-			{
-				try
-				{
-					hats.Add(new GorillaHat(hatFile));
-				}
-				catch
-				{
-					File.Move(hatFile, $"{hatFile}.broken");
-					Debug.LogWarning($"Removed broken cosmetic: {hatFile}");
-				}
-			}
-			return hats;
-		}
-
-		/// <summary>
-		/// Gets every file matching the filter in a path.
-		/// </summary>
-		/// <param name="path">Directory to search in.</param>
-		/// <param name="filters">Pattern(s) to search for.</param>
-		/// <param name="searchOption">Search options.</param>
-		/// <param name="returnShortPath">Remove path from filepaths.</param>
-		public static IEnumerable<string> GetFileNames(string path, IEnumerable<string> filters, SearchOption searchOption, bool returnShortPath = false)
-		{
-			IList<string> filePaths = new List<string>();
-
-			foreach (string filter in filters)
-			{
-				IEnumerable<string> directoryFiles = Directory.GetFiles(path, filter, searchOption);
-
-				if (returnShortPath)
-				{
-					foreach (string directoryFile in directoryFiles)
-					{
-						string filePath = directoryFile.Replace(path, "");
-						if (filePath.Length > 0 && filePath.StartsWith(@"\"))
-						{
-							filePath = filePath.Substring(1, filePath.Length - 1);
-						}
-
-						if (!string.IsNullOrWhiteSpace(filePath) && !filePaths.Contains(filePath))
-						{
-							filePaths.Add(filePath);
-						}
-					}
-				}
-				else
-				{
-					filePaths = filePaths.Union(directoryFiles).ToList();
-				}
-			}
-
-			return filePaths.Distinct();
-		}
+		return list.Distinct();
 	}
 }

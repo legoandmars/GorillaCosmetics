@@ -1,10 +1,9 @@
-﻿using ExitGames.Client.Photon;
+using ExitGames.Client.Photon;
 using Photon.Realtime;
 
-namespace GorillaCosmetics
+namespace GorillaCosmetics;
+
+public interface ICosmeticsNetworker
 {
-	public interface ICosmeticsNetworker
-	{
-		void OnPlayerPropertiesUpdate(Player targetPlayer, Hashtable changedProps);
-	}
+	void OnPlayerPropertiesUpdate(Player targetPlayer, Hashtable changedProps);
 }

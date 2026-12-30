@@ -1,105 +1,107 @@
-﻿using BepInEx;
-using BepInEx.Configuration;
+using System;
+using BepInEx;
 using GorillaCosmetics.HarmonyPatches;
 using GorillaCosmetics.UI;
-using GorillaNetworking;
-using HarmonyLib;
-using System;
-using System.IO;
 using UnityEngine;
 
-namespace GorillaCosmetics
+namespace GorillaCosmetics;
+
+[BepInPlugin("org.legoandmars.gorillatag.gorillacosmetics", "Gorilla Cosmetics", "3.0.2")]
+public class Plugin : BaseUnityPlugin
 {
-    [BepInPlugin("org.legoandmars.gorillatag.gorillacosmetics", "Gorilla Cosmetics", "3.0.2")]
-    [BepInDependency("org.legoandmars.gorillatag.utilla", "1.5.0")]
-    public class Plugin : BaseUnityPlugin
-    {
-		public static IAssetLoader AssetLoader { get; private set; }
-        public static ISelectionManager SelectionManager { get; private set; }
-        public static ICosmeticsNetworker CosmeticsNetworker { get; private set; }
+	public static IAssetLoader AssetLoader { get; private set; }
 
-        void Start()
-        {
-            Utilla.Events.GameInitialized += OnGameInitialized;
+	public static ISelectionManager SelectionManager { get; private set; }
 
-            GorillaCosmeticsPatches.ApplyHarmonyPatches();
-		}
+	public static ICosmeticsNetworker CosmeticsNetworker { get; private set; }
 
-		private void OnGameInitialized(object sender, EventArgs e)
+	private void Awake()
+	{
+		GorillaTagger.OnPlayerSpawned(() => OnGameInitialized(this, EventArgs.Empty));
+		try
 		{
-			AssetLoader = new AssetLoader();
-            SelectionManager = new SelectionManager();
-		    CosmeticsNetworker = gameObject.AddComponent<CosmeticsNetworker>();
+			GorillaCosmeticsPatches.ApplyHarmonyPatches();
 		}
-
-        public static void Log(object message)
-        {
-# if DEBUG
-            Debug.Log(message);
-#endif
-        }
-
-# if DEBUG
-        void OnGUI()
+		catch (Exception ex)
 		{
-            int y = 50;
-            int GetY()
-			{
-                return y += 20;
-			}
+			Debug.LogError("GorillaCosmetics: Failed to apply Harmony patches: " + ex);
+		}
+	}
 
-            if (GUI.Button(new Rect(20, GetY(), 100, 20), "Next Page"))
-			{
-                SelectionManager.NextPage();
-			}
-            if (GUI.Button(new Rect(20, GetY(), 100, 20), "Previous Page"))
-			{
-                SelectionManager.PreviousPage();
-			}
+	private void OnGameInitialized(object sender, EventArgs e)
+	{
+		AssetLoader = new AssetLoader();
+		SelectionManager = new SelectionManager();
+		CosmeticsNetworker = base.gameObject.AddComponent<CosmeticsNetworker>();
+	}
 
-            if (GUI.Button(new Rect(20, GetY(), 100, 20), "Hats"))
-			{
-                SelectionManager.SetView(ISelectionManager.SelectionView.Hat);
-			}
-            if (GUI.Button(new Rect(20, GetY(), 100, 20), "Materials"))
-			{
-                SelectionManager.SetView(ISelectionManager.SelectionView.Material);
-			}
+	public static void Log(object message)
+	{
+		Debug.Log(message);
+	}
 
-            if (GUI.Button(new Rect(20, GetY(), 100, 20), "Enable"))
+	private void OnGUI()
+	{
+		if (SelectionManager == null)
+		{
+			return;
+		}
+		int y = 50;
+		if (GUI.Button(new Rect(20f, GetY(), 100f, 20f), "Next Page"))
+		{
+			SelectionManager.NextPage();
+		}
+		if (GUI.Button(new Rect(20f, GetY(), 100f, 20f), "Previous Page"))
+		{
+			SelectionManager.PreviousPage();
+		}
+		if (GUI.Button(new Rect(20f, GetY(), 100f, 20f), "Hats"))
+		{
+			SelectionManager.SetView(ISelectionManager.SelectionView.Hat);
+		}
+		if (GUI.Button(new Rect(20f, GetY(), 100f, 20f), "Materials"))
+		{
+			SelectionManager.SetView(ISelectionManager.SelectionView.Material);
+		}
+		if (GUI.Button(new Rect(20f, GetY(), 100f, 20f), "Enable"))
+		{
+			SelectionManager.Enable();
+		}
+		if (GUI.Button(new Rect(20f, GetY(), 100f, 20f), "Disable"))
+		{
+			SelectionManager.Disable();
+		}
+		if (GUI.Button(new Rect(20f, GetY(), 100f, 20f), "Button 1"))
+		{
+			PressButton(0);
+		}
+		if (GUI.Button(new Rect(20f, GetY(), 100f, 20f), "Button 2"))
+		{
+			PressButton(1);
+		}
+		if (GUI.Button(new Rect(20f, GetY(), 100f, 20f), "Button 3"))
+		{
+			PressButton(2);
+		}
+		int GetY()
+		{
+			return y += 20;
+		}
+		static void PressButton(int x)
+		{
+			SelectionManager selectionManager = SelectionManager as SelectionManager;
+			if (selectionManager == null)
 			{
-                SelectionManager.Enable();
+				return;
 			}
-            if (GUI.Button(new Rect(20, GetY(), 100, 20), "Disable"))
+			if (selectionManager.hatButtons != null && selectionManager.hatButtons.Count > x)
 			{
-                SelectionManager.Disable();
+				selectionManager.hatButtons[x].ButtonActivation();
 			}
-
-            if (GUI.Button(new Rect(20, GetY(), 100, 20), "Button 1"))
+			else if (selectionManager.materialButtons != null && selectionManager.materialButtons.Count > x)
 			{
-                PressButton(0);
-			}
-            if (GUI.Button(new Rect(20, GetY(), 100, 20), "Button 2"))
-			{
-                PressButton(1);
-			}
-            if (GUI.Button(new Rect(20, GetY(), 100, 20), "Button 3"))
-			{
-                PressButton(2);
-			}
-
-            void PressButton(int x)
-			{
-                SelectionManager sm = SelectionManager as SelectionManager;
-                if (sm?.hatButtons?.Count > 0)
-				{
-					sm.hatButtons[x].ButtonActivation();
-				} else
-				{
-					sm.materialButtons[x].ButtonActivation();
-				}
+				selectionManager.materialButtons[x].ButtonActivation();
 			}
 		}
-#endif
-    }
+	}
 }
