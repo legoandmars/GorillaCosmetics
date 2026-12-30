@@ -1,140 +1,206 @@
-﻿using GorillaCosmetics.Data;
+using GorillaCosmetics.Data;
 using GorillaNetworking;
+using HarmonyLib;
+using Photon.Pun;
 using Photon.Realtime;
-using System;
-using System.Collections.Generic;
-using System.Text;
 using UnityEngine;
 
-namespace GorillaCosmetics
+namespace GorillaCosmetics;
+
+public class CustomCosmeticsController : MonoBehaviourPunCallbacks, ICustomCosmeticsController
 {
-	public class CustomCosmeticsController : MonoBehaviour, ICustomCosmeticsController
+	private GameObject currentHatObject;
+
+	private Material defaultMaterial;
+
+	private VRRig rig;
+
+	private Player currentPlayer;
+
+	public int MatIndex { get; private set; }
+
+	public GorillaHat CurrentHat { get; private set; }
+
+	public GorillaMaterial CurrentMaterial { get; private set; }
+
+	private void Start()
 	{
-		public int MatIndex { get; private set; }
-
-		public GorillaHat CurrentHat { get; private set; }
-
-		public GorillaMaterial CurrentMaterial { get; private set; }
-
-		GameObject currentHatObject;
-		Material defaultMaterial;
-
-		VRRig rig;
-		string NickName => rig.photonView?.Owner?.NickName ?? "SELF";
-
-		void Start()
+		rig = GetComponent<VRRig>();
+		Material[] materialsToChangeTo = rig.materialsToChangeTo;
+		rig.materialsToChangeTo = new Material[materialsToChangeTo.Length + 1];
+		for (int i = 0; i < materialsToChangeTo.Length; i++)
 		{
-			rig = GetComponent<VRRig>();
-
-			var tempMatArray = rig.materialsToChangeTo;
-			rig.materialsToChangeTo = new Material[tempMatArray.Length + 1];
-
-			for (int index = 0; index < tempMatArray.Length; index++) {
-				rig.materialsToChangeTo[index] = tempMatArray[index];
-			}
-
-			MatIndex = rig.materialsToChangeTo.Length - 1;
-			defaultMaterial = rig.materialsToChangeTo[0];
-			rig.materialsToChangeTo[MatIndex] = tempMatArray[0];
-
-			Player player = rig.photonView?.Owner;
-			if (player != null)
-			{
-				Plugin.CosmeticsNetworker.OnPlayerPropertiesUpdate(player, player.CustomProperties);
-			}
+			rig.materialsToChangeTo[i] = materialsToChangeTo[i];
 		}
-
-		public void SetHat(GorillaHat hat)
+		MatIndex = rig.materialsToChangeTo.Length - 1;
+		defaultMaterial = rig.materialsToChangeTo[0];
+		rig.materialsToChangeTo[MatIndex] = materialsToChangeTo[0];
+		currentPlayer = rig.Creator != null ? PhotonNetwork.CurrentRoom?.GetPlayer(rig.Creator.ActorNumber) : null;
+		if (currentPlayer != null)
 		{
-			if (hat == null)
-			{
-				ResetHat();
-				return;
-			}
-
-			Plugin.Log($"Player: {NickName} switching hat from {CurrentHat?.Descriptor?.Name} to {hat?.Descriptor?.Name}");
-			CurrentHat = hat;
-
-			if (currentHatObject != null)
-			{
-				GameObject.Destroy(currentHatObject);
-			}
-
-			currentHatObject = hat.GetAsset();
-			currentHatObject.transform.SetParent(rig.head.rigTarget);
-			currentHatObject.transform.localScale = Vector3.one * 0.25f;
-			currentHatObject.transform.localPosition = new Vector3(0, 0.365f, 0.04f);
-			currentHatObject.transform.localRotation = Quaternion.Euler(0, 90, 10);
-
-			//throw new NotImplementedException();
+			Plugin.CosmeticsNetworker.OnPlayerPropertiesUpdate(currentPlayer, currentPlayer.CustomProperties);
 		}
+	}
 
-		public void ResetHat()
+	private string GetPlayerName()
+	{
+		if (rig == null)
 		{
-			Plugin.Log($"Player: {NickName} resetting hat");
-
-			if (currentHatObject != null)
-			{
-				GameObject.Destroy(currentHatObject);
-				currentHatObject = null;
-			}
-
-			CurrentHat = null;
+			return "Unknown";
 		}
-
-		public void SetMaterial(GorillaMaterial material)
+		if (rig.playerText1 != null && !string.IsNullOrEmpty(rig.playerText1.text))
 		{
-			if (material == null)
-			{
-				ResetMaterial();
-				return;
-			}
-
-			Plugin.Log($"Player: {NickName} switching material from {CurrentMaterial?.Descriptor?.Name} to {material?.Descriptor?.Name}");
-
-			CurrentMaterial = material;
-			SetVRRigMaterial(material.GetMaterial());
+			return rig.playerText1.text;
 		}
+		return rig.playerNameVisible ?? "Player";
+	}
 
-		public void ResetMaterial()
+	public void SetHat(GorillaHat hat)
+	{
+		if (hat == null)
 		{
-			Plugin.Log($"Player: {NickName} resetting material");
-
-			if (defaultMaterial != null)
-			{
-				SetVRRigMaterial(defaultMaterial);
-			}
-
-			CurrentMaterial = null;
+			ResetHat();
+			return;
 		}
-
-		public void SetColor(float red, float green, float blue)
+		Plugin.Log("Player: " + GetPlayerName() + " switching hat from " + CurrentHat?.Descriptor?.Name + " to " + hat?.Descriptor?.Name);
+		CurrentHat = hat;
+		if (currentHatObject != null)
 		{
-			Plugin.Log($"Player: {NickName} changing color to {red}, {green}, {blue}");
+			Object.Destroy(currentHatObject);
+		}
+		currentHatObject = hat.GetAsset();
+		currentHatObject.transform.SetParent(rig.head.rigTarget);
+		currentHatObject.transform.localScale = Vector3.one * 0.25f;
+		currentHatObject.transform.localPosition = new Vector3(0f, 0.365f, 0.04f);
+		currentHatObject.transform.localRotation = Quaternion.Euler(0f, 90f, 10f);
+	}
 
-			Color newColor = new Color(red, green, blue);
-			defaultMaterial.color = newColor;
+	public void ResetHat()
+	{
+		Plugin.Log("Player: " + GetPlayerName() + " resetting hat");
+		if (currentHatObject != null)
+		{
+			Object.Destroy(currentHatObject);
+			currentHatObject = null;
+		}
+		CurrentHat = null;
+	}
 
-			if (CurrentMaterial != null) 
+	public void SetMaterial(GorillaMaterial material)
+	{
+		if (material == null)
+		{
+			ResetMaterial();
+			return;
+		}
+		Plugin.Log("Player: " + GetPlayerName() + " switching material from " + CurrentMaterial?.Descriptor?.Name + " to " + material?.Descriptor?.Name);
+		CurrentMaterial = material;
+		SetVRRigMaterial(material.GetMaterial());
+	}
+
+	public void ResetMaterial()
+	{
+		Plugin.Log("Player: " + GetPlayerName() + " resetting material");
+		CurrentMaterial = null;
+		if (defaultMaterial != null)
+		{
+			SetVRRigMaterial(defaultMaterial);
+		}
+	}
+
+	public void SetColor(float red, float green, float blue)
+	{
+		if (rig == null)
+		{
+			return;
+		}
+		Plugin.Log($"Player: {GetPlayerName()} changing color to {red}, {green}, {blue}");
+		Color color = new Color(red, green, blue);
+		defaultMaterial.color = color;
+		if (CurrentMaterial != null)
+		{
+			Material material = rig.materialsToChangeTo[MatIndex];
+			if (material != null && CurrentMaterial.Descriptor.CustomColors)
 			{
-				Material myMat = rig.materialsToChangeTo[MatIndex];
-				if(myMat != null && (CurrentMaterial.Descriptor.CustomColors || myMat.HasProperty("_Color"))) 
+				if (material.HasProperty("_Color"))
 				{
-					myMat.color = newColor;
-				}		
+					material.color = color;
+				}
+				if (material.HasProperty("_BaseColor"))
+				{
+					material.SetColor("_BaseColor", color);
+				}
+				ApplyMaterialToRenderers(material);
 			}
 		}
+	}
 
-		void SetVRRigMaterial(Material material)
+	public void ApplyCurrentMaterial()
+	{
+		if (rig == null || CurrentMaterial == null || MatIndex < 0 || MatIndex >= rig.materialsToChangeTo.Length)
 		{
-			rig.materialsToChangeTo[MatIndex] = material;
+			return;
+		}
+		ApplyMaterialToRenderers(rig.materialsToChangeTo[MatIndex]);
+	}
 
-			if (rig.currentMatIndex == 0)
+	private void ApplyMaterialToRenderers(Material mat)
+	{
+		if (rig == null)
+		{
+			return;
+		}
+		if (rig.bodyRenderer != null)
+		{
+			if (mat != null)
 			{
-				rig.ChangeMaterialLocal(0);
+				rig.bodyRenderer.SetSkinMaterials(mat, null, true);
+				var tr = Traverse.Create(rig.bodyRenderer);
+				SkinnedMeshRenderer bodyDefault = tr.Field("bodyDefault").GetValue<SkinnedMeshRenderer>();
+				SkinnedMeshRenderer bodyNoHead = tr.Field("bodyNoHead").GetValue<SkinnedMeshRenderer>();
+				if (bodyDefault != null) bodyDefault.sharedMaterial = mat;
+				if (bodyNoHead != null) bodyNoHead.sharedMaterial = mat;
 			}
+			else
+			{
+				rig.bodyRenderer.SetSkinMaterials(null, null, false);
+				rig.bodyRenderer.ResetBodyMaterial();
+			}
+		}
+		if (mat != null && rig.mainSkin != null)
+		{
+			rig.mainSkin.sharedMaterial = mat;
+		}
+	}
 
-			rig.InitializeNoobMaterialLocal(defaultMaterial.color.r, defaultMaterial.color.g, defaultMaterial.color.b, GorillaComputer.instance.leftHanded);
+	private void SetVRRigMaterial(Material material)
+	{
+		rig.materialsToChangeTo[MatIndex] = material;
+		if (rig.setMatIndex == 0)
+		{
+			rig.ChangeMaterialLocal(0);
+			ApplyMaterialToRenderers(CurrentMaterial != null ? material : null);
+		}
+		rig.InitializeNoobMaterialLocal(defaultMaterial.color.r, defaultMaterial.color.g, defaultMaterial.color.b);
+	}
+
+	public override void OnLeftRoom()
+	{
+		base.OnLeftRoom();
+		if (currentPlayer != null && !currentPlayer.IsLocal)
+		{
+			ResetHat();
+			ResetMaterial();
+		}
+	}
+
+	public override void OnPlayerLeftRoom(Player otherPlayer)
+	{
+		base.OnPlayerLeftRoom(otherPlayer);
+		if (otherPlayer == currentPlayer)
+		{
+			ResetHat();
+			ResetMaterial();
 		}
 	}
 }

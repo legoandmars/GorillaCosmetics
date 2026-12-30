@@ -1,11 +1,10 @@
-﻿using GorillaCosmetics.Data;
-using UnityEngine;
+using GorillaCosmetics.Data;
 
-namespace GorillaCosmetics
+namespace GorillaCosmetics;
+
+public interface IAsset
 {
-	public interface IAsset
-	{
-        string FileName { get; }
-        CosmeticDescriptor Descriptor { get; }
-	}
+	string FileName { get; }
+
+	CosmeticDescriptor Descriptor { get; }
 }

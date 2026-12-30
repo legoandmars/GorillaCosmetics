@@ -1,102 +1,113 @@
-﻿using System;
-using System.Collections;
-using System.Collections.Generic;
-using System.Text;
+using System;
+using System.Linq;
 using ExitGames.Client.Photon;
 using GorillaCosmetics.Data;
+using GorillaCosmetics.UI;
 using Photon.Pun;
 using Photon.Realtime;
 using UnityEngine;
-using Hashtable = ExitGames.Client.Photon.Hashtable;
 
-namespace GorillaCosmetics
+namespace GorillaCosmetics;
+
+public class CosmeticsNetworker : MonoBehaviourPunCallbacks, ICosmeticsNetworker
 {
-	public class CosmeticsNetworker : MonoBehaviourPunCallbacks, ICosmeticsNetworker
+	private const string CustomHatKey = "GorillaCosmetics::CustomHat";
+
+	private const string CustomMaterialKey = "GorillaCosmetics::Material";
+
+	private void Start()
 	{
-		private const string CustomHatKey = "GorillaCosmetics::CustomHat";
-		private const string CustomMaterialKey = "GorillaCosmetics::Material";
+		ISelectionManager selectionManager = Plugin.SelectionManager;
+		selectionManager.OnCosmeticsUpdated = (Action)Delegate.Combine(selectionManager.OnCosmeticsUpdated, new Action(UpdatePlayerCosmetics));
+	}
 
-		void Start()
-		{
-			Plugin.SelectionManager.OnCosmeticsUpdated += UpdatePlayerCosmetics;
-		}
+	public override void OnJoinedRoom()
+	{
+		UpdatePlayerCosmetics();
+	}
 
-		public override void OnJoinedRoom()
+	private void UpdatePlayerCosmetics()
+	{
+		if (PhotonNetwork.InRoom)
 		{
-			UpdatePlayerCosmetics();
-		}
-
-		void UpdatePlayerCosmetics()
-		{
-			if (PhotonNetwork.InRoom)
+			Hashtable hashtable = new Hashtable();
+			hashtable.Add("GorillaCosmetics::CustomHat", Plugin.SelectionManager.CurrentHat?.Descriptor?.Name);
+			hashtable.Add("GorillaCosmetics::Material", Plugin.SelectionManager.CurrentMaterial?.Descriptor?.Name);
+			if (hashtable.Count > 0)
 			{
-				Hashtable customProperties = new Hashtable();
-				customProperties.Add(CustomHatKey, Plugin.SelectionManager.CurrentHat?.Descriptor?.Name);
-				customProperties.Add(CustomMaterialKey, Plugin.SelectionManager.CurrentMaterial?.Descriptor?.Name);
-
-				if (customProperties.Count > 0)
-				{
-					PhotonNetwork.LocalPlayer.SetCustomProperties(customProperties);
-				}
+				PhotonNetwork.LocalPlayer.SetCustomProperties(hashtable);
 			}
 		}
+	}
 
-		public override void OnPlayerPropertiesUpdate(Player targetPlayer, Hashtable changedProps)
+	public override void OnPlayerPropertiesUpdate(Player targetPlayer, Hashtable changedProps)
+	{
+		try
 		{
-			try
+			base.OnPlayerPropertiesUpdate(targetPlayer, changedProps);
+			if (targetPlayer == null)
 			{
-				base.OnPlayerPropertiesUpdate(targetPlayer, changedProps);
-
-				var customCosmeticsControllerObject = GorillaGameManager.instance.FindVRRigForPlayer(targetPlayer);
-				var customCosmeticsController = customCosmeticsControllerObject.GetComponent<ICustomCosmeticsController>();
-
-				if (changedProps.TryGetValue(CustomHatKey, out var hatObj))
+				return;
+			}
+			VRRig vRRig = VRRigCache.ActiveRigs?.FirstOrDefault(r => r != null && r.Creator != null && r.Creator.ActorNumber == targetPlayer.ActorNumber);
+			if (vRRig == null && targetPlayer.IsLocal)
+			{
+				vRRig = VRRig.LocalRig != null ? VRRig.LocalRig : GorillaTagger.Instance?.offlineVRRig;
+			}
+			if (vRRig == null)
+			{
+				return;
+			}
+			ICustomCosmeticsController customCosmeticsController = vRRig.GetComponent<ICustomCosmeticsController>();
+			if (customCosmeticsController == null)
+			{
+				customCosmeticsController = vRRig.gameObject.AddComponent<CustomCosmeticsController>();
+			}
+			if (changedProps.TryGetValue("GorillaCosmetics::CustomHat", out var value))
+			{
+				if (value is string)
 				{
-					if (hatObj is string hatName)
+					Plugin.Log($"Player {targetPlayer.NickName} changed hat to {value}");
+					GorillaHat asset = Plugin.AssetLoader.GetAsset<GorillaHat>(value as string);
+					if (asset != null)
 					{
-						Plugin.Log($"Player {targetPlayer.NickName} changed hat to {hatObj}");
-						var hat = Plugin.AssetLoader.GetAsset<GorillaHat>(hatObj as string);
-						if (hat != default)
-						{
-							customCosmeticsController.SetHat(hat);
-						}
-						else
-						{
-							customCosmeticsController.ResetHat();
-						}
+						customCosmeticsController.SetHat(asset);
 					}
 					else
 					{
 						customCosmeticsController.ResetHat();
 					}
-
 				}
-
-				if (changedProps.TryGetValue(CustomMaterialKey, out var matObj))
+				else
 				{
-					if (matObj is string matName)
-					{
-						Plugin.Log($"Player {targetPlayer.NickName} changed material to {matObj}");
-						var material = Plugin.AssetLoader.GetAsset<GorillaMaterial>(matObj as string);
-						if (material != default)
-						{
-							customCosmeticsController.SetMaterial(material);
-						}
-						else
-						{
-							customCosmeticsController.ResetMaterial();
-						}
-					}
-					else
-					{
-						customCosmeticsController.ResetMaterial();
-					}
+					customCosmeticsController.ResetHat();
 				}
 			}
-			catch (Exception e)
+			if (!changedProps.TryGetValue("GorillaCosmetics::Material", out var value2))
 			{
-				Debug.LogError($"Error while updating player cosmetics for {targetPlayer.NickName}: {e}");
+				return;
 			}
+			if (value2 is string)
+			{
+				Plugin.Log($"Player {targetPlayer.NickName} changed material to {value2}");
+				GorillaMaterial asset2 = Plugin.AssetLoader.GetAsset<GorillaMaterial>(value2 as string);
+				if (asset2 != null)
+				{
+					customCosmeticsController.SetMaterial(asset2);
+				}
+				else
+				{
+					customCosmeticsController.ResetMaterial();
+				}
+			}
+			else
+			{
+				customCosmeticsController.ResetMaterial();
+			}
+		}
+		catch (Exception arg)
+		{
+			Debug.LogError($"Error while updating player cosmetics for {targetPlayer.NickName}: {arg}");
 		}
 	}
 }
